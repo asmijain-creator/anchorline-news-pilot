@@ -28,7 +28,8 @@ A trade without a good reason is worse than no trade. Most items should be skipp
 Each "reason" must be 2-3 plain-English sentences a family-office committee can check: name the event, the concrete fact from the news, and why it should move the stock in the next 1-3 days. Each "risk" is one sentence on what could go wrong.
 Follow every standing instruction from the investment head exactly.
 Return JSON: {"picks":[{"item":<index>,"symbol":"TICKER","action":"buy"|"skip","confidence":0-1,"eventType":"short label","reason":"...","risk":"..."}],"marketNote":"one or two sentences summarising today's news flow and why you did or did not find trades"}.
-Include every "buy", plus up to 8 of the most tempting "skip" items with the reason you skipped them.`;
+Include every "buy", plus up to 8 of the most tempting "skip" items with the reason you skipped them.
+"confidence" is ALWAYS your probability that buying this stock now is a good 1-3 day trade (so skipped items get a LOW number, never your certainty about skipping).`;
 
 export async function analyzeNews(input: {
   items: NewsItem[];

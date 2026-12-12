@@ -46,10 +46,14 @@ export async function geminiJSON<T>(system: string, prompt: string): Promise<T> 
           generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
         }),
       });
-      if (res.status === 404 && attempt === 0) {
-        model = await pickFallbackModel();
-        resolvedModel = model;
-        continue;
+      if ((res.status === 404 || res.status === 400) && attempt <= 1) {
+        const body = await res.text();
+        if (res.status === 404 || /Interactions API|no longer available|not supported|not found/i.test(body)) {
+          model = model !== "gemini-flash-latest" ? "gemini-flash-latest" : await pickFallbackModel();
+          resolvedModel = model;
+          continue;
+        }
+        throw new Error(`Gemini ${res.status}: ${body.slice(0, 300)}`);
       }
       if (res.status === 429 || res.status >= 500) {
         lastErr = new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 200)}`);

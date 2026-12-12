@@ -9,7 +9,7 @@ export const env = {
   alpacaFeed: process.env.ALPACA_DATA_FEED ?? "iex",
 
   geminiKey: process.env.GEMINI_API_KEY ?? "",
-  geminiModel: process.env.GEMINI_MODEL ?? "gemini-2.5-flash",
+  geminiModel: process.env.GEMINI_MODEL ?? "gemini-flash-latest",
   // USD per 1M tokens, used to report running cost. Defaults are Gemini 2.5 Flash paid-tier list prices.
   geminiInputPrice: Number(process.env.GEMINI_INPUT_PRICE_PER_M ?? "0.30"),
   geminiOutputPrice: Number(process.env.GEMINI_OUTPUT_PRICE_PER_M ?? "2.50"),
