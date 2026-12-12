@@ -153,16 +153,16 @@ export async function processInbox(notes: string[], dry = false): Promise<void> 
       await db.addEmail({
         at: new Date().toISOString(),
         direction: "in",
-        from: m.from,
-        to: env.gmailUser,
-        subject: m.subject,
+        from: "(unauthorised sender)",
+        to: "",
+        subject: "(hidden)",
         category: "ignored",
         summary: m.authFailed
           ? "Ignored: sender failed email authentication"
           : "Ignored: sender is not authorised to change the pilot",
       });
       if (!dry) await db.addProcessedMail(m.id);
-      notes.push(`Ignored email from ${m.from}: "${m.subject}"`);
+      notes.push("Ignored an email from an unauthorised sender");
       continue;
     }
 

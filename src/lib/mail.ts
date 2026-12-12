@@ -62,7 +62,15 @@ export async function fetchNewMail(sinceDays = 4, max = 25): Promise<Incoming[]>
   const out: Incoming[] = [];
   const lock = await client.getMailboxLock("INBOX");
   try {
-    const found = await client.search({ since: new Date(Date.now() - sinceDays * 864e5) }, { uid: true });
+    // Only look at mail from the authorised command senders, so the rest of the inbox
+    // (which may be a personal mailbox) is never read, stored or shown.
+    const since = new Date(Date.now() - sinceDays * 864e5);
+    const senders = env.commandFrom;
+    const query =
+      senders.length === 1
+        ? { since, from: senders[0] }
+        : { since, or: senders.map((from) => ({ from })) };
+    const found = senders.length ? await client.search(query, { uid: true }) : [];
     const uids = (found || []).slice(-80);
     for (const uid of uids) {
       if (out.length >= max) break;
