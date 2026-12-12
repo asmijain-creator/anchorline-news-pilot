@@ -1,0 +1,33 @@
+{
+  "name": "anchorline-news-pilot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Autonomous news-driven paper-trading pilot for Anchorline Capital (Alpaca paper account, Gemini, Gmail, Vercel).",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20.9"
+  },
+  "dependencies": {
+    "@upstash/redis": "^1.41.1",
+    "fast-xml-parser": "^5.12.1",
+    "imapflow": "^2.12.2",
+    "mailparser": "^3.15.4",
+    "next": "^16.5.1",
+    "nodemailer": "^10.6.6",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/mailparser": "^3.4.6",
+    "@types/node": "^22.0.0",
+    "@types/nodemailer": "^6.4.17",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "^5.9.0"
+  }
+}

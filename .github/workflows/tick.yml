@@ -1,0 +1,28 @@
+name: Pilot scheduler
+
+# Wakes the system every 10 minutes, all day (so emails are answered quickly).
+# The app itself decides what to do based on the market clock.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      query:
+        description: "Optional query string, e.g. dry=1&force=1&scan=1&report=1"
+        required: false
+        default: ""
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Run one system tick
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          QUERY: ${{ github.event.inputs.query }}
+        run: |
+          curl -sS --fail-with-body --max-time 320 -X POST \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${APP_URL%/}/api/tick?${QUERY}"
