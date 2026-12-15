@@ -35,3 +35,14 @@ export function addDays(date: string, n: number): string {
 export function minutesUntil(iso: string, now = new Date()): number {
   return (new Date(iso).getTime() - now.getTime()) / 60000;
 }
+
+/** Trading days from a to b inclusive (weekdays; the pilot window, 14-18 Dec 2026, has no US market holiday). */
+export function tradingDaysInclusive(a: string, b: string): number {
+  if (!a || !b || b < a) return 0;
+  let n = 0;
+  for (let d = a; d <= b; d = addDays(d, 1)) {
+    const wd = new Date(`${d}T12:00:00Z`).getUTCDay();
+    if (wd !== 0 && wd !== 6) n++;
+  }
+  return n;
+}

@@ -233,3 +233,12 @@ footer { margin-top: 36px; color: var(--muted); font-size: 12px; }
   .steps, .rules-grid { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---------- Family switcher & verdicts ---------- */
+.famnav { display: flex; flex-wrap: wrap; gap: 8px; margin: -6px 0 16px; }
+.famnav a { padding: 6px 12px; border-radius: 99px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); background: var(--panel); border: 1px solid var(--line); }
+.famnav a span { color: var(--muted); font-weight: 400; margin-left: 2px; }
+.famnav a:hover { text-decoration: none; border-color: rgba(51, 214, 245, 0.5); }
+.famnav a.on { color: #06122e; background: linear-gradient(135deg, var(--cyan), var(--blue)); border-color: transparent; }
+.famnav a.on span { color: rgba(6, 18, 46, 0.7); }
+.verdict { font-size: 18px; font-weight: 500; line-height: 1.45; margin: 0 0 18px; max-width: 900px; }

@@ -10,6 +10,7 @@ import { sendMail } from "./mail";
 import { acquireLock, kvGet, kvSet, releaseLock } from "./store";
 import { addDays, minutesUntil, nyDate } from "./time";
 import { learnFromTrade, trustMultiplier, trustScore } from "./trust";
+import { checkLink } from "./links";
 
 export interface TickOptions {
   dry?: boolean; // decide and report, but place no orders, send no email, save nothing
@@ -79,6 +80,7 @@ async function adoptUntrackedPositions(ctx: Ctx) {
   const orphans = positions.filter((p) => !covered.has(p.symbol) && Number(p.qty) > 0);
   if (!orphans.length) return;
   const orders = await alpaca.orders("closed", 200).catch(() => []);
+  const pastDecisions = await db.decisions().catch(() => [] as Decision[]);
   for (const p of orphans) {
     const buy = orders.find((o) => o.symbol === p.symbol && o.side === "buy" && Number(o.filled_qty) > 0);
     const known = buy ? ctx.trades.find((t) => t.id === buy.client_order_id) : undefined;
@@ -94,6 +96,18 @@ async function adoptUntrackedPositions(ctx: Ctx) {
       ctx.notes.push(`Recovered trade record for ${p.symbol}`);
       continue;
     }
+    // Reuse the news that led to the buy if it was recorded; otherwise point to the company's SEC filings,
+    // so the trade still has a link that opens and can be checked.
+    const why = [...pastDecisions].reverse().find((x) => x.symbol === p.symbol && x.action === "buy" && x.url);
+    const news = why
+      ? { id: `recovered-${p.symbol}`, headline: why.headline, url: why.url, source: why.source, publishedAt: why.at }
+      : {
+          id: `recovered-${p.symbol}`,
+          headline: `${p.symbol}: company filings at the SEC (original news record was lost)`,
+          url: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(p.symbol)}&type=8-K&owner=include&count=40`,
+          source: "SEC EDGAR",
+          publishedAt: openedAt,
+        };
     ctx.trades.push({
       id: buy?.client_order_id || tradeId(p.symbol, ctx.today),
       symbol: p.symbol,
@@ -103,13 +117,15 @@ async function adoptUntrackedPositions(ctx: Ctx) {
       qty: Math.floor(Number(p.qty)),
       plannedPct: 0,
       refPrice: Number(p.avg_entry_price),
-      reason: "Recovered position: the account held this stock without a matching trade record. It is managed under the normal exit rules so it is sold within the holding limit.",
+      reason: why
+        ? `Recovered position (trade record restored after an interruption). Original reason: ${why.reason}`
+        : "Recovered position: the account held this stock without a matching trade record. It is managed under the normal exit rules so it is sold within the holding limit.",
       eventType: "recovered position",
       risk: "Original news reason unavailable.",
       confidence: 0,
       adjustedScore: 0,
       trustAtEntry: 0.5,
-      news: { id: "recovered", headline: "No news record (recovered position)", url: "", source: "Recovered position", publishedAt: openedAt },
+      news,
       buyOrderId: buy?.id,
       openedAt,
       openedDate: nyDate(new Date(openedAt)),
@@ -447,6 +463,13 @@ async function scanAndTrade(ctx: Ctx, mode: "premarket" | "live") {
       continue;
     }
     if (ctx.trades.some((t) => ACTIVE.includes(t.status) && t.symbol === b.pick.symbol)) continue;
+    // Every trade must be checkable later: only trade on news whose link actually opens.
+    const link = await checkLink(b.item.url);
+    if (!link.ok) {
+      decisions.push({ ...d, action: "skip", reason: `News link does not open (${link.reason}), so the trade could not be checked later. ${b.pick.reason}` });
+      ctx.notes.push(`Skipped ${b.pick.symbol}: news link does not open (${link.reason})`);
+      continue;
+    }
     const t: Trade = {
       id: tradeId(b.pick.symbol, ctx.today),
       symbol: b.pick.symbol,
@@ -472,7 +495,7 @@ async function scanAndTrade(ctx: Ctx, mode: "premarket" | "live") {
       }
     } else {
       const eq = (await liveAccount()).equity;
-      t.plannedPct = Math.round(Math.min(r.maxPositionPct * 0.9, r.maxPositionPct * (0.45 + 0.45 * b.adjusted)) * 10) / 10;
+      t.plannedPct = Math.round(Math.min(r.maxPositionPct * 0.85, r.maxPositionPct * (0.4 + 0.45 * b.adjusted)) * 10) / 10;
       t.qty = t.refPrice ? Math.floor((eq * t.plannedPct) / 100 / t.refPrice) : 0;
       ctx.notes.push(`Planned for the open: ${t.symbol} (~${t.plannedPct}%)`);
     }

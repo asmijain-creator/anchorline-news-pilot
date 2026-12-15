@@ -18,9 +18,23 @@ export default async function Family({ params }: { params: Promise<{ id: string 
   const value = s.equity * k;
   const start = s.start * k;
   const closed = d.trades.filter((t) => t.status === "closed");
+  const change = value - start;
+  const cashPctNow = (s.cash / s.equity) * 100;
+  const verdict =
+    `Your family's ${usd(start)} is now ${usd(value)}` +
+    (Math.abs(change) < 0.5 ? ", unchanged so far" : `, ${change >= 0 ? "up" : "down"} ${usd(Math.abs(change))}`) +
+    `. ${d.positions.length ? `${d.positions.length} ${d.positions.length === 1 ? "company is" : "companies are"} held` : "Nothing is invested right now"}, and ${cashPctNow.toFixed(0)}% is kept safe in cash.`;
 
   return (
     <Shell active="family" title={`${fam.name} view`} subtitle={`${fam.name} owns ${fam.share}% of the pilot portfolio. Every figure below is your family's share.`} errors={d.errors}>
+      <nav className="famnav" aria-label="Choose a family">
+        {FAMILIES.map((f) => (
+          <Link key={f.id} href={`/family/${f.id}`} className={f.id === id ? "on" : ""} aria-current={f.id === id ? "page" : undefined}>
+            {f.name.replace("Family ", "F")} <span>{f.share}%</span>
+          </Link>
+        ))}
+      </nav>
+      <p className="verdict">{verdict}</p>
       <div className="tiles">
         <div className="tile">
           <div className="k">Your share today</div>
@@ -107,15 +121,7 @@ export default async function Family({ params }: { params: Promise<{ id: string 
       </div>
       <p className="small">
         How it works: each evening an AI system reads company news and regulator filings, buys only on a specific news event, never puts more than {d.rules.maxPositionPct}% in one company, and
-        sells within {d.rules.maxHoldDays} trading days. Other family views:{" "}
-        {FAMILIES.filter((f) => f.id !== id)
-          .slice(0, 13)
-          .map((f) => (
-            <Link key={f.id} href={`/family/${f.id}`} style={{ marginRight: 6 }}>
-              {f.id}
-            </Link>
-          ))}
-      </p>
+        sells within {d.rules.maxHoldDays} trading days.</p>
     </Shell>
   );
 }

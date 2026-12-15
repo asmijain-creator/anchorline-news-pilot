@@ -2,7 +2,7 @@ import EquityChart from "@/components/EquityChart";
 import Shell from "@/components/Shell";
 import { loadDashboard } from "@/lib/dashboard";
 import { pct, rulesList, usd } from "@/lib/format";
-import { fmtIST } from "@/lib/time";
+import { fmtIST, nyDate } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +21,20 @@ export default async function Karthik() {
   const posBySym = Object.fromEntries(d.positions.map((p) => [p.symbol, p]));
   const totalCost = d.costs.reduce((a, c) => a + c.usd, 0);
   const lastRun = d.runs[0];
+  // Workload the system took over from the analyst (2 hours of reading before every US open).
+  let headlinesSeen = 0;
+  let headlinesJudged = 0;
+  for (const run of d.runs)
+    for (const n of run.notes) {
+      const m = n.match(/News scan[^:]*: (\d+) new items, (\d+) analysed/);
+      if (m) {
+        headlinesSeen += Number(m[1]);
+        headlinesJudged += Number(m[2]);
+      }
+    }
+  const daysRun = new Set(d.runs.map((run) => nyDate(new Date(run.at))).filter((x) => x >= d.pilot.start && x <= d.pilot.end)).size;
+  const tradesPlaced = d.trades.filter((t) => t.buyOrderId).length;
+  const aiCalls = d.costs.reduce((a, c) => a + c.calls, 0);
 
   return (
     <Shell active="karthik" title="Investment head" subtitle={`Full picture · last system run ${lastRun ? fmtIST(lastRun.at) : "not yet"}`} errors={d.errors}>
@@ -57,6 +71,32 @@ export default async function Karthik() {
           <div className="d">Gemini, total; hosting $0</div>
         </div>
       </div>
+
+      <section className="card">
+        <h2>What the system does instead of the analyst</h2>
+        <div className="rules-grid" style={{ margin: 0 }}>
+          <div className="rule">
+            <div className="k">Headlines read</div>
+            <div className="v">{headlinesSeen.toLocaleString("en-US")}</div>
+            <div className="d">{headlinesJudged.toLocaleString("en-US")} judged in depth by the AI</div>
+          </div>
+          <div className="rule">
+            <div className="k">Analyst hours saved</div>
+            <div className="v">{daysRun * 2} h</div>
+            <div className="d">2 hours of reading before each US open × {daysRun} pilot {daysRun === 1 ? "day" : "days"} run</div>
+          </div>
+          <div className="rule">
+            <div className="k">AI cost per trade placed</div>
+            <div className="v">{tradesPlaced ? usd(totalCost / tradesPlaced, 3) : "–"}</div>
+            <div className="d">{usd(totalCost, 3)} over {aiCalls} AI calls · {tradesPlaced} trades placed</div>
+          </div>
+          <div className="rule">
+            <div className="k">AI cost per pilot day</div>
+            <div className="v">{daysRun ? usd(totalCost / daysRun, 3) : "–"}</div>
+            <div className="d">Hosting, data and email are on free plans: $0</div>
+          </div>
+        </div>
+      </section>
 
       <section className="card">
         <h2>Portfolio value</h2>

@@ -4,6 +4,7 @@ const icons: Record<string, React.ReactNode> = {
   home: <path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5" />,
   karthik: <path d="M4 19h16M7 16V10m5 6V6m5 10v-4" />,
   family: <path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm8 1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM2.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5M14 14.5c.6-.3 1.3-.5 2-.5 2.3 0 4 1.5 4.5 4.5" />,
+  audit: <path d="M9 4h6l1 2h3v14H5V6h3l1-2Zm-1 9 3 3 5-6" />,
   owner: <path d="M4 12a8 8 0 1 0 8-8v8H4Zm11-8.5A8 8 0 0 1 20.5 9H15V3.5Z" />,
 };
 
@@ -37,6 +38,7 @@ export default function Shell({
     ["/karthik", "Investment head", "karthik"],
     ["/family/01", "Family view", "family"],
     ["/owner", "Owner summary", "owner"],
+    ["/audit", "Audit trail", "audit"],
   ];
   return (
     <div className="app">

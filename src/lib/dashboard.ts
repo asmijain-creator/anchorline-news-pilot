@@ -97,3 +97,35 @@ export async function loadDashboard() {
 }
 
 export type DashboardData = Awaited<ReturnType<typeof loadDashboard>>;
+
+/** Extra views built from the loaded data: worst case, the owner's all-in alternative, and running stats. */
+export function insights(d: DashboardData) {
+  const s = d.stats;
+  const r = d.rules;
+  // Worst case today: every open position falls to its stop-loss.
+  const exposure = d.positions.reduce((a, p) => a + Math.abs(Number(p.market_value)), 0);
+  const worstCaseUsd = exposure * (r.stopLossPct / 100);
+  const worstCasePct = s.equity ? (worstCaseUsd / s.equity) * 100 : 0;
+  // Owner's idea: the whole portfolio in one trade. Use every trade that has a result (closed, or open at live prices).
+  const livePct = (sym: string) => {
+    const p = d.positions.find((x) => x.symbol === sym);
+    return p ? Number(p.unrealized_plpc) * 100 : undefined;
+  };
+  const results = d.trades
+    .filter((t) => t.status === "closed" || t.status === "open")
+    .map((t) => ({ symbol: t.symbol, pct: t.status === "closed" ? (t.pnlPct ?? 0) : (livePct(t.symbol) ?? 0), pnl: t.status === "closed" ? (t.pnl ?? 0) : undefined, sizePct: t.plannedPct, status: t.status }));
+  const best = [...results].sort((a, b) => b.pct - a.pct)[0];
+  const worst = [...results].sort((a, b) => a.pct - b.pct)[0];
+  const allIn = best && worst
+    ? {
+        bestUsd: s.start * (best.pct / 100),
+        worstUsd: s.start * (worst.pct / 100),
+        best,
+        worst,
+        // What the worst idea actually cost under the per-stock limit.
+        worstActualUsd: s.start * ((worst.sizePct || r.maxPositionPct) / 100) * (worst.pct / 100),
+        count: results.length,
+      }
+    : null;
+  return { exposure, worstCaseUsd, worstCasePct, allIn, results };
+}
