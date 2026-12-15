@@ -1,5 +1,6 @@
 import EquityChart from "@/components/EquityChart";
 import Shell from "@/components/Shell";
+import { RubricBreakdown, RubricCard } from "@/components/Rubric";
 import { loadDashboard } from "@/lib/dashboard";
 import { pct, rulesList, usd } from "@/lib/format";
 import { fmtIST, nyDate } from "@/lib/time";
@@ -145,8 +146,10 @@ export default async function Karthik() {
                       <a href={t.news.url} target="_blank" rel="noreferrer">
                         {t.news.headline}
                       </a>{" "}
-                      · {t.news.source} · confidence {(t.confidence * 100).toFixed(0)}% × trust {t.trustAtEntry.toFixed(2)} = {(t.adjustedScore * 100).toFixed(0)}%
+                      · {t.news.source}
+                      {!t.rubric && <> · confidence {(t.confidence * 100).toFixed(0)}% × trust {t.trustAtEntry.toFixed(2)} = {(t.adjustedScore * 100).toFixed(0)}%</>}
                     </div>
+                    <RubricBreakdown scores={t.rubric} total={t.confidence} trust={t.trustAtEntry} adjusted={t.adjustedScore} />
                     <div className="small">Risk: {t.risk}</div>
                     {t.cancelReason && <div className="small">Not placed: {t.cancelReason}</div>}
                   </td>
@@ -297,6 +300,8 @@ export default async function Karthik() {
         </section>
       </div>
 
+      <RubricCard bar={d.rules.minConfidence} />
+
       <section className="card">
         <h2>Ideas considered and skipped</h2>
         <p className="small">A trade without a good reason is worse than no trade. These were looked at and rejected.</p>
@@ -329,6 +334,7 @@ export default async function Karthik() {
                   <td className="num">{x.adjustedScore !== undefined ? (x.adjustedScore * 100).toFixed(0) + "%" : ""}</td>
                   <td className="reason">
                     {x.reason}
+                    <RubricBreakdown scores={x.rubric} total={x.confidence} />
                     <div className="small">
                       <a href={x.url} target="_blank" rel="noreferrer">
                         {x.headline}

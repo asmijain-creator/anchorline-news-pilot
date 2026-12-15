@@ -1,4 +1,5 @@
 import Shell from "@/components/Shell";
+import { RubricBreakdown } from "@/components/Rubric";
 import { loadDashboard } from "@/lib/dashboard";
 import { pct, usd } from "@/lib/format";
 import { fmtIST, nyDate, tradingDaysInclusive } from "@/lib/time";
@@ -107,6 +108,7 @@ export default async function Audit() {
                   <div className="small" style={{ marginTop: 4, color: "var(--ink-2)" }}>
                     {t.reason}
                   </div>
+                  <RubricBreakdown scores={t.rubric} total={t.confidence} trust={t.trustAtEntry} adjusted={t.adjustedScore} />
                 </td>
                 <td className="num">
                   {t.qty} sh

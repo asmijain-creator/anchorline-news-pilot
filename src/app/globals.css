@@ -242,3 +242,14 @@ footer { margin-top: 36px; color: var(--muted); font-size: 12px; }
 .famnav a.on { color: #06122e; background: linear-gradient(135deg, var(--cyan), var(--blue)); border-color: transparent; }
 .famnav a.on span { color: rgba(6, 18, 46, 0.7); }
 .verdict { font-size: 18px; font-weight: 500; line-height: 1.45; margin: 0 0 18px; max-width: 900px; }
+
+/* ---------- Rubric breakdown ---------- */
+.rubric { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); }
+.rubric .rb { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+.rubric .rl { white-space: nowrap; }
+.rubric .meter { display: inline-flex; gap: 2px; }
+.rubric .meter i { width: 7px; height: 7px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); }
+.rubric .meter i.on { background: linear-gradient(135deg, var(--cyan), var(--pink)); }
+.rubric .rv { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.rubric .rt { flex-basis: 100%; font-size: 11.5px; color: var(--ink-2); }
+.rubric .rt b { color: var(--cyan); }

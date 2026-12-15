@@ -5,12 +5,15 @@ import { SourceTrust, Trade } from "./db";
 import { geminiJSON } from "./gemini";
 import { NewsItem } from "./news";
 import { trustScore } from "./trust";
+import { CriterionKey, RubricResult, rubricPrompt, scoreRubric } from "./rubric";
 
 export interface Pick {
   item: number;
   symbol: string;
-  action: "buy" | "skip";
-  confidence: number;
+  scores: Partial<Record<CriterionKey, number>>;
+  dealbreaker?: string;
+  rubric: RubricResult;
+  confidence: number; // the rubric total (0-1), computed in code
   eventType: string;
   reason: string;
   risk: string;
@@ -22,14 +25,19 @@ export interface Analysis {
 }
 
 const SYSTEM = `You are the pre-market analyst of Anchorline Capital's autonomous news-driven pilot. It trades US stocks LONG ONLY in a paper account and every position is sold within a few trading days, so you look for short-term (1-3 day) upside caused by a specific, fresh, company-specific news event.
-Good reasons: earnings beat with raised guidance, FDA/regulatory approval, large new contract or partnership with named counterparty and size, being acquired (only if the stock still trades meaningfully below the offer), new buyback/dividend increase, major index inclusion, clearly material positive 8-K events.
-Bad reasons (skip): vague commentary, market roundups, analyst price-target chatter alone, stocks that already jumped a lot today (priced in), tiny illiquid companies, dilutive offerings, negative news (we cannot short), events older than ~1 day, and anything you cannot tie to a concrete fact in the item.
-A trade without a good reason is worse than no trade. Most items should be skipped. Be calibrated: confidence 0.8+ only for unusually clear, material catalysts.
-Each "reason" must be 2-3 plain-English sentences a family-office committee can check: name the event, the concrete fact from the news, and why it should move the stock in the next 1-3 days. Each "risk" is one sentence on what could go wrong.
-Follow every standing instruction from the investment head exactly.
-Return JSON: {"picks":[{"item":<index>,"symbol":"TICKER","action":"buy"|"skip","confidence":0-1,"eventType":"short label","reason":"...","risk":"..."}],"marketNote":"one or two sentences summarising today's news flow and why you did or did not find trades"}.
-Include every "buy", plus up to 8 of the most tempting "skip" items with the reason you skipped them.
-"confidence" is ALWAYS your probability that buying this stock now is a good 1-3 day trade (so skipped items get a LOW number, never your certainty about skipping).`;
+You do not decide trades. You SCORE each promising item against a fixed rubric; the system computes the total and applies the bar, so score each criterion honestly and independently, as an analyst would.
+
+RUBRIC (score each 0-5, whole numbers; use 1, 2 and 4 for in-between cases):
+${rubricPrompt()}
+(Freshness is measured separately by the system from the publish time; do not score it.)
+Each item lists its tickers with the broker's official company name ("CAI = Caris Life Sciences, Inc."). Trust that name: call a ticker misattributed only if the news is clearly about a different company than the one named.
+
+DEALBREAKERS: put a short phrase in "dealbreaker" (and the item will not be traded, whatever its scores) if the news is negative or neutral for the stock (we cannot short), a dilutive share offering, a rehash of older news, about a different company than the ticker (wrong or misattributed ticker), a penny-stock promotion, or impossible to tie to a concrete fact. Otherwise leave it empty.
+Guidance: earnings beats with raised guidance, regulatory approvals, large named contracts, buyouts still trading well below the offer, new buybacks/dividend increases and index inclusions can score high on materiality; analyst price-target chatter, market roundups and vague commentary score low. Most items deserve low scores. Talks, interest, exploring options, "potential" deals and early trial milestones are not concrete facts (specificity 2 or less). A 3 on every criterion is an average item and should not be enough to trade, so do not inflate scores.
+Each "reason" must be 2-3 plain-English sentences a family-office committee can check: name the event, the concrete fact from the news, and why it should (or should not) move the stock in the next 1-3 days. Each "risk" is one sentence on what could go wrong.
+Follow every standing instruction from the investment head exactly: if an item goes against one, set a dealbreaker naming the instruction.
+Return JSON: {"picks":[{"item":<index>,"symbol":"TICKER","scores":{"materiality":0-5,"specificity":0-5,"notPricedIn":0-5,"tradability":0-5},"dealbreaker":"","eventType":"short label","reason":"...","risk":"..."}],"marketNote":"one or two sentences summarising today's news flow and why it did or did not contain strong catalysts"}.
+Include up to 15 picks: every item with a plausible positive company-specific catalyst, plus the most tempting items you would reject (with their dealbreaker or low scores). Leave out obvious noise.`;
 
 export async function analyzeNews(input: {
   items: NewsItem[];
@@ -39,6 +47,7 @@ export async function analyzeNews(input: {
   holdings: string[];
   recentClosed: Trade[];
   pacing: string;
+  companyNames?: Record<string, string>;
 }): Promise<Analysis> {
   const now = Date.now();
   const lines = input.items.map((n, i) => {
@@ -47,7 +56,8 @@ export async function analyzeNews(input: {
     const price = snapshotPrice(s);
     const chg = snapshotChangePct(s);
     const ageH = ((now - new Date(n.publishedAt).getTime()) / 36e5).toFixed(1);
-    return `[${i}] ${n.symbols.join(",")} | price ${price ? "$" + price.toFixed(2) : "n/a"} | today ${chg !== undefined ? chg.toFixed(1) + "%" : "n/a"} | ${ageH}h ago | source: ${n.source} (trust ${trustScore(input.trust[n.source]).toFixed(2)})\n    ${n.headline}${n.summary ? "\n    " + n.summary.slice(0, 280) : ""}`;
+    const names = n.symbols.map((x) => `${x}${input.companyNames?.[x] ? ` = ${input.companyNames[x]}` : ""}`).join(", ");
+    return `[${i}] ${names} | price ${price ? "$" + price.toFixed(2) : "n/a"} | today ${chg !== undefined ? chg.toFixed(1) + "%" : "n/a"} | ${ageH}h ago | source: ${n.source} (trust ${trustScore(input.trust[n.source]).toFixed(2)})\n    ${n.headline}${n.summary ? "\n    " + n.summary.slice(0, 280) : ""}`;
   });
   const lessons = input.recentClosed
     .slice(-12)
@@ -62,9 +72,13 @@ Recent outcomes (learn from them): ${lessons || "no closed trades yet"}
 
 NEWS ITEMS:
 ${lines.join("\n")}`;
-  const res = await geminiJSON<Analysis>(SYSTEM, prompt);
-  return {
-    picks: (res.picks ?? []).filter((p) => Number.isInteger(p.item) && input.items[p.item]),
-    marketNote: res.marketNote ?? "",
-  };
+  const res = await geminiJSON<{ picks?: Omit<Pick, "rubric" | "confidence">[]; marketNote?: string }>(SYSTEM, prompt);
+  const picks: Pick[] = (res.picks ?? [])
+    .filter((p) => Number.isInteger(p.item) && input.items[p.item])
+    .map((p) => {
+      const ageH = (now - new Date(input.items[p.item].publishedAt).getTime()) / 36e5;
+      const rubric = scoreRubric(p.scores ?? {}, ageH, p.dealbreaker);
+      return { ...p, scores: p.scores ?? {}, rubric, confidence: rubric.total };
+    });
+  return { picks, marketNote: res.marketNote ?? "" };
 }

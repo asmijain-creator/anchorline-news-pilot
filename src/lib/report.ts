@@ -6,6 +6,7 @@ import { esc, pct, rulesTable, usd } from "./format";
 import { geminiJSON } from "./gemini";
 import { kvGet } from "./store";
 import { fmtDate, fmtIST } from "./time";
+import { rubricLine } from "./rubric";
 
 const td = (s: string, extra = "") => `<td style="padding:6px 8px;border-bottom:1px solid #eee;vertical-align:top;${extra}">${s}</td>`;
 const th = (s: string) => `<th style="padding:6px 8px;text-align:left;border-bottom:2px solid #ddd;font-size:12px;color:#555">${s}</th>`;
@@ -85,7 +86,7 @@ export async function buildReport(
             ["Stock", "Size", "Why (news it came from)"],
             boughtSince.map(
               (t) =>
-                `<tr>${td(`<b>${t.symbol}</b><br><span style="color:#777">${esc(t.eventType)}</span>`)}${td(`${t.qty} @ ${usd(t.entryPrice, 2)}<br>${((t.qty * (t.entryPrice ?? 0)) / equity * 100).toFixed(1)}%`)}${td(`${esc(t.reason)}<br>${newsLink(t)}<br><span style="color:#777">Confidence ${(t.confidence * 100).toFixed(0)}%, source trust ${t.trustAtEntry.toFixed(2)}. Risk: ${esc(t.risk)}</span>`)}</tr>`,
+                `<tr>${td(`<b>${t.symbol}</b><br><span style="color:#777">${esc(t.eventType)}</span>`)}${td(`${t.qty} @ ${usd(t.entryPrice, 2)}<br>${((t.qty * (t.entryPrice ?? 0)) / equity * 100).toFixed(1)}%`)}${td(`${esc(t.reason)}<br>${newsLink(t)}<br><span style="color:#777">${t.rubric ? `Score: ${esc(rubricLine(t.rubric, t.confidence))} (each 0-5), × source trust ${(0.6 + 0.8 * t.trustAtEntry).toFixed(2)} = ${Math.round(t.adjustedScore * 100)}%` : `Confidence ${(t.confidence * 100).toFixed(0)}%, source trust ${t.trustAtEntry.toFixed(2)}`}. Risk: ${esc(t.risk)}</span>`)}</tr>`,
             ),
           )
         : `<p style="color:#555">Nothing was bought.</p>`,

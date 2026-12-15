@@ -1,6 +1,7 @@
 // Typed records the system keeps, on top of the key-value store.
 import { kvGet, kvSet } from "./store";
 import { DEFAULT_RULES, Rules } from "./config";
+import type { Scores } from "./rubric";
 
 export type TradeStatus =
   | "planned" // decided before the open, waiting for the market
@@ -25,6 +26,7 @@ export interface Trade {
   confidence: number; // model confidence
   adjustedScore: number; // after source trust
   trustAtEntry: number;
+  rubric?: Scores; // the 0-5 score per rubric criterion; confidence is their weighted total
   news: {
     id: string;
     headline: string;
@@ -55,6 +57,7 @@ export interface Decision {
   action: "buy" | "skip";
   confidence: number;
   adjustedScore?: number;
+  rubric?: Scores;
   reason: string;
   headline: string;
   url: string;

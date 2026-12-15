@@ -11,6 +11,7 @@ import { acquireLock, kvGet, kvSet, releaseLock } from "./store";
 import { addDays, minutesUntil, nyDate } from "./time";
 import { learnFromTrade, trustMultiplier, trustScore } from "./trust";
 import { checkLink } from "./links";
+import { rubricLine } from "./rubric";
 
 export interface TickOptions {
   dry?: boolean; // decide and report, but place no orders, send no email, save nothing
@@ -72,6 +73,16 @@ async function persist(ctx: Ctx) {
  * Safety net: any position in the account that no active trade record covers (for example an order
  * placed just before a run timed out) is adopted, so the normal exit rules still sell it in time.
  */
+/** Official company names for tickers (from the broker, cached), so the AI can spot news tagged with the wrong ticker. */
+async function companyNamesFor(symbols: string[]): Promise<Record<string, string>> {
+  const cache = await kvGet<Record<string, string>>("assetNames", {});
+  const missing = symbols.filter((s) => !(s in cache)).slice(0, 80);
+  const found = await Promise.all(missing.map((s) => alpaca.asset(s).then((a) => [s, a.name] as const, () => [s, ""] as const)));
+  for (const [s, name] of found) cache[s] = name;
+  if (found.length) await kvSet("assetNames", cache).catch(() => undefined);
+  return Object.fromEntries(symbols.map((s) => [s, cache[s] ?? ""]));
+}
+
 async function adoptUntrackedPositions(ctx: Ctx) {
   const positions = await alpaca.positions();
   const covered = new Set(
@@ -376,7 +387,8 @@ async function scanAndTrade(ctx: Ctx, mode: "premarket" | "live") {
   candidates = candidates
     .filter((n) => n.symbols.some((s) => allowed(s) && (snapshotPrice(snaps[s]) ?? 0) >= r.minPrice))
     .slice(0, 70);
-  if (!candidates.length) return finish(`News scan: ${fresh.length} new items, none about a listed stock above $${r.minPrice}`);
+  if (!candidates.length) return finish(`News scan: ${fresh.length} new items, none about a listed stock above ${r.minPrice}`);
+  const companyNames = await companyNamesFor(Array.from(new Set(candidates.flatMap((n) => n.symbols.slice(0, 3)))));
 
   const trust = await db.trust();
   const closed = ctx.trades.filter((t) => t.status === "closed");
@@ -395,6 +407,7 @@ async function scanAndTrade(ctx: Ctx, mode: "premarket" | "live") {
     holdings,
     recentClosed: closed,
     pacing,
+    companyNames,
   });
 
   const todayCount = ctx.trades.filter((t) => t.decidedOnDate === ctx.today && t.status !== "cancelled").length;
@@ -415,13 +428,19 @@ async function scanAndTrade(ctx: Ctx, mode: "premarket" | "live") {
       action: "skip",
       confidence: p.confidence,
       adjustedScore: adjusted,
+      rubric: p.rubric.scores,
       reason: p.reason,
       headline: item.headline,
       url: item.url,
       source: item.source,
     };
-    if (p.action !== "buy") {
-      decisions.push(base);
+    const breakdown = rubricLine(p.rubric.scores, p.confidence);
+    if (p.rubric.dealbreaker) {
+      decisions.push({ ...base, reason: `Dealbreaker: ${p.rubric.dealbreaker}. ${p.reason}` });
+      continue;
+    }
+    if (p.rubric.failedMustHave) {
+      decisions.push({ ...base, reason: `Rubric minimum not met: ${p.rubric.failedMustHave} (${breakdown}). ${p.reason}` });
       continue;
     }
     if (!item.symbols.includes(symbol) || !allowed(symbol)) {
@@ -431,7 +450,7 @@ async function scanAndTrade(ctx: Ctx, mode: "premarket" | "live") {
     if (adjusted < bar) {
       decisions.push({
         ...base,
-        reason: `Below the bar: confidence ${p.confidence.toFixed(2)} × source trust ${ts.toFixed(2)} = ${adjusted.toFixed(2)} < ${bar.toFixed(2)}. ${p.reason}`,
+        reason: `Below the bar: rubric ${Math.round(p.confidence * 100)}% × source trust multiplier ${trustMultiplier(ts).toFixed(2)} = ${Math.round(adjusted * 100)}% < ${Math.round(bar * 100)}% (${breakdown}). ${p.reason}`,
       });
       continue;
     }
@@ -453,6 +472,7 @@ async function scanAndTrade(ctx: Ctx, mode: "premarket" | "live") {
       action: "buy",
       confidence: b.pick.confidence,
       adjustedScore: b.adjusted,
+      rubric: b.pick.rubric.scores,
       reason: b.pick.reason,
       headline: b.item.headline,
       url: b.item.url,
@@ -485,6 +505,7 @@ async function scanAndTrade(ctx: Ctx, mode: "premarket" | "live") {
       confidence: b.pick.confidence,
       adjustedScore: b.adjusted,
       trustAtEntry: b.trust,
+      rubric: b.pick.rubric.scores,
       news: { id: b.item.id, headline: b.item.headline, url: b.item.url, source: b.item.source, publishedAt: b.item.publishedAt },
     };
     if (acct) {
@@ -510,7 +531,7 @@ async function scanAndTrade(ctx: Ctx, mode: "premarket" | "live") {
     notes[ctx.today] = analysis.marketNote;
     await kvSet("marketNotes", notes);
   } else {
-    ctx.notes.push(`[dry] decisions: ${JSON.stringify(decisions.map((d) => [d.symbol, d.action, d.adjustedScore?.toFixed(2)]))}`);
+    ctx.notes.push(`[dry] decisions: ${JSON.stringify(decisions.map((d) => [d.symbol, d.action, d.adjustedScore?.toFixed(2), d.reason.slice(0, 170)]))}`);
   }
   await finish(`News scan (${mode}): ${fresh.length} new items, ${candidates.length} analysed, ${buys.length} passed the bar. ${analysis.marketNote}`);
 }
