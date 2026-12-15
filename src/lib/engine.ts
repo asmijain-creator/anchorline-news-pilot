@@ -3,7 +3,7 @@ import { alpaca, Account, Clock, Snapshot, snapshotChangePct, snapshotPrice } fr
 import { analyzeNews } from "./analyst";
 import { env, Rules } from "./config";
 import { db, Decision, RunLog, Trade } from "./db";
-import { getPendingActions, processInbox, setPendingActions } from "./inbox";
+import { applyScheduledRules, getPendingActions, processInbox, setPendingActions } from "./inbox";
 import { collectNews, NewsItem } from "./news";
 import { buildReport } from "./report";
 import { sendMail } from "./mail";
@@ -32,6 +32,8 @@ interface Ctx {
 }
 
 const ACTIVE: Trade["status"][] = ["planned", "pending_buy", "open", "pending_sell"];
+// Planned exits happen in the last hour, so even a late or skipped scheduler run still gets several chances.
+const EXIT_WINDOW_MIN = 60;
 
 function dayIndex(ctx: Ctx, date: string) {
   const i = ctx.tdays.indexOf(date);
@@ -57,6 +59,65 @@ async function sell(ctx: Ctx, t: Trade, qty: number, reason: string) {
   t.sellOrderId = o.id;
   t.exitReason = reason;
   ctx.notes.push(`Sell ${qty} ${t.symbol}: ${reason}`);
+  await persist(ctx);
+}
+
+/** Save trades right after every order, so a timeout can never leave an order the system does not know about. */
+async function persist(ctx: Ctx) {
+  if (!ctx.dry) await db.setTrades(ctx.trades);
+}
+
+/**
+ * Safety net: any position in the account that no active trade record covers (for example an order
+ * placed just before a run timed out) is adopted, so the normal exit rules still sell it in time.
+ */
+async function adoptUntrackedPositions(ctx: Ctx) {
+  const positions = await alpaca.positions();
+  const covered = new Set(
+    ctx.trades.filter((t) => ["open", "pending_buy", "pending_sell"].includes(t.status)).map((t) => t.symbol),
+  );
+  const orphans = positions.filter((p) => !covered.has(p.symbol) && Number(p.qty) > 0);
+  if (!orphans.length) return;
+  const orders = await alpaca.orders("closed", 200).catch(() => []);
+  for (const p of orphans) {
+    const buy = orders.find((o) => o.symbol === p.symbol && o.side === "buy" && Number(o.filled_qty) > 0);
+    const known = buy ? ctx.trades.find((t) => t.id === buy.client_order_id) : undefined;
+    const openedAt = buy?.filled_at ?? new Date().toISOString();
+    if (known) {
+      // The record exists but missed its fill (e.g. marked cancelled): restore it with its original reason.
+      known.status = "open";
+      known.qty = Math.floor(Number(p.qty));
+      known.entryPrice = Number(p.avg_entry_price);
+      known.openedAt = openedAt;
+      known.openedDate = nyDate(new Date(openedAt));
+      known.cancelReason = undefined;
+      ctx.notes.push(`Recovered trade record for ${p.symbol}`);
+      continue;
+    }
+    ctx.trades.push({
+      id: buy?.client_order_id || tradeId(p.symbol, ctx.today),
+      symbol: p.symbol,
+      status: "open",
+      createdAt: openedAt,
+      decidedOnDate: nyDate(new Date(openedAt)),
+      qty: Math.floor(Number(p.qty)),
+      plannedPct: 0,
+      refPrice: Number(p.avg_entry_price),
+      reason: "Recovered position: the account held this stock without a matching trade record. It is managed under the normal exit rules so it is sold within the holding limit.",
+      eventType: "recovered position",
+      risk: "Original news reason unavailable.",
+      confidence: 0,
+      adjustedScore: 0,
+      trustAtEntry: 0.5,
+      news: { id: "recovered", headline: "No news record (recovered position)", url: "", source: "Recovered position", publishedAt: openedAt },
+      buyOrderId: buy?.id,
+      openedAt,
+      openedDate: nyDate(new Date(openedAt)),
+      entryPrice: Number(p.avg_entry_price),
+    });
+    ctx.notes.push(`Adopted untracked position ${p.symbol} so it is sold on time`);
+  }
+  await persist(ctx);
 }
 
 async function reconcile(ctx: Ctx) {
@@ -143,26 +204,30 @@ async function manageExits(ctx: Ctx) {
     const qty = Math.min(t.qty, Math.floor(Number(pos.qty)));
     let reason = "";
     if (held > r.maxHoldDays) reason = `Past the ${r.maxHoldDays}-day holding limit`;
-    else if (held >= r.maxHoldDays && minsToClose <= 45) reason = `Holding limit: day ${held} of ${r.maxHoldDays}`;
-    else if (held >= Math.min(r.targetHoldDays, r.maxHoldDays) && minsToClose <= 45) reason = `Planned exit near the close of day ${held}`;
-    else if (ctx.today === ctx.lastPilotDay && minsToClose <= 60) reason = "Pilot ends today: closing every position";
+    else if (held >= r.maxHoldDays && minsToClose <= EXIT_WINDOW_MIN) reason = `Holding limit: day ${held} of ${r.maxHoldDays}`;
+    else if (held >= Math.min(r.targetHoldDays, r.maxHoldDays) && minsToClose <= EXIT_WINDOW_MIN) reason = `Planned exit near the close of day ${held}`;
+    else if (ctx.today === ctx.lastPilotDay && minsToClose <= 75) reason = "Pilot ends today: closing every position";
     else if (upl <= -r.stopLossPct) reason = `Stop-loss: down ${upl.toFixed(2)}%`;
     else if (upl >= r.takeProfitPct) reason = `Take-profit: up ${upl.toFixed(2)}%`;
     if (reason) {
       await sell(ctx, t, qty, reason);
       continue;
     }
-    // Trim if the position has grown past the per-stock cap (or the cap was lowered by email).
+    // Strict cap: as soon as a position is above the per-stock limit (it grew, or the limit was lowered
+    // by email), trim it back to 95% of the limit so it does not drift straight back over.
     const cap = (equity * r.maxPositionPct) / 100;
     const mv = Number(pos.market_value);
     const price = Number(pos.current_price);
-    if (mv > cap * 1.02 && price > 0) {
-      const n = Math.ceil((mv - cap) / price);
-      if (n >= 1 && n < qty && !ctx.dry) {
+    if (mv > cap && price > 0) {
+      const n = Math.ceil((mv - cap * 0.95) / price);
+      if (n >= qty) {
+        await sell(ctx, t, qty, `Above the ${r.maxPositionPct}% per-stock limit`);
+      } else if (n >= 1 && !ctx.dry) {
         await alpaca.submitOrder({ symbol: t.symbol, qty: n, side: "sell", client_order_id: `${t.id}-t${Date.now() % 1e6}` });
         t.qty -= n;
         t.realizedTrimPnl = (t.realizedTrimPnl ?? 0) + n * (price - (t.entryPrice ?? price));
         ctx.notes.push(`Trimmed ${n} ${t.symbol} to stay under ${r.maxPositionPct}% of the portfolio`);
+        await persist(ctx);
       }
     }
   }
@@ -192,7 +257,8 @@ async function placeBuy(ctx: Ctx, t: Trade, account: { cash: number; equity: num
     .filter((x) => x.status === "pending_buy")
     .reduce((s, x) => s + x.qty * x.refPrice, 0);
   const investable = account.cash - pendingNotional - (account.equity * r.minCashPct) / 100;
-  const pctTarget = Math.min(r.maxPositionPct * 0.9, r.maxPositionPct * (0.45 + 0.45 * t.adjustedScore));
+  // Size at most 85% of the per-stock limit, leaving room for the open-price move and normal drift.
+  const pctTarget = Math.min(r.maxPositionPct * 0.85, r.maxPositionPct * (0.4 + 0.45 * t.adjustedScore));
   const notional = Math.min((account.equity * pctTarget) / 100, investable);
   if (notional < account.equity * 0.02) {
     t.status = "cancelled";
@@ -217,6 +283,8 @@ async function placeBuy(ctx: Ctx, t: Trade, account: { cash: number; equity: num
   t.buyOrderId = o.id;
   account.cash -= qty * price;
   ctx.notes.push(`Buy order ${qty} ${t.symbol} (~${t.plannedPct}% of portfolio)`);
+  if (!ctx.trades.includes(t)) ctx.trades.push(t);
+  await persist(ctx);
   return true;
 }
 
@@ -408,7 +476,7 @@ async function scanAndTrade(ctx: Ctx, mode: "premarket" | "live") {
       t.qty = t.refPrice ? Math.floor((eq * t.plannedPct) / 100 / t.refPrice) : 0;
       ctx.notes.push(`Planned for the open: ${t.symbol} (~${t.plannedPct}%)`);
     }
-    ctx.trades.push(t);
+    if (!ctx.trades.includes(t)) ctx.trades.push(t);
     decisions.push(d);
     slots -= 1;
   }
@@ -453,9 +521,11 @@ export async function tick(opts: TickOptions = {}): Promise<{ run: RunLog; repor
     };
 
     await processInbox(notes, dry);
+    await applyScheduledRules(notes, dry).catch((e) => notes.push(`Scheduled rules failed: ${String(e).slice(0, 120)}`));
     ctx.rules = await db.rules(); // an email may have just changed them
 
     await reconcile(ctx);
+    if (!dry) await adoptUntrackedPositions(ctx).catch((e) => notes.push(`Position check failed: ${String(e).slice(0, 120)}`));
     await handlePendingActions(ctx);
     if (clock.is_open) await manageExits(ctx);
     expirePlans(ctx);
