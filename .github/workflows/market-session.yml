@@ -1,0 +1,59 @@
+name: Market session
+
+# GitHub's timer is throttled on new repositories (it fired only about once a day here), so this workflow
+# stays awake for the whole US session and wakes the system every 10 minutes itself.
+# Started by several schedule entries before the open (any one is enough) or by hand / by the app.
+# Two jobs in a row because a single job may run for at most 6 hours.
+on:
+  schedule:
+    - cron: "0 12 * * 1-5"
+    - cron: "40 12 * * 1-5"
+    - cron: "20 13 * * 1-5"
+    - cron: "0 14 * * 1-5"
+  workflow_dispatch:
+
+concurrency:
+  group: market-session
+  cancel-in-progress: false
+
+env:
+  STOP_UTC: "21:40"   # 4:40 pm New York (winter): after the close, final report and exits
+  EVERY_SECONDS: "600"
+
+jobs:
+  first-half:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Wake the system every 10 minutes
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          stop=$(date -u -d "today ${STOP_UTC}" +%s)
+          budget=$(( $(date -u +%s) + 345*60 ))
+          [ "$budget" -lt "$stop" ] && stop=$budget
+          while [ "$(date -u +%s)" -lt "$stop" ]; do
+            echo "== $(date -u +%H:%M) UTC"
+            curl -sS --max-time 320 -X POST -H "Authorization: Bearer ${CRON_SECRET}" "${APP_URL%/}/api/tick" | head -c 600 || true
+            echo
+            sleep "$EVERY_SECONDS"
+          done
+  second-half:
+    needs: first-half
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Keep waking the system until after the close
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          stop=$(date -u -d "today ${STOP_UTC}" +%s)
+          while [ "$(date -u +%s)" -lt "$stop" ]; do
+            echo "== $(date -u +%H:%M) UTC"
+            curl -sS --max-time 320 -X POST -H "Authorization: Bearer ${CRON_SECRET}" "${APP_URL%/}/api/tick" | head -c 600 || true
+            echo
+            sleep "$EVERY_SECONDS"
+          done

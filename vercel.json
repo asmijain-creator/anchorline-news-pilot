@@ -3,6 +3,12 @@
   "crons": [
     { "path": "/api/tick", "schedule": "35 13 * * 1-5" },
     { "path": "/api/tick", "schedule": "40 14 * * 1-5" },
-    { "path": "/api/tick", "schedule": "15 20 * * 1-5" }
+    { "path": "/api/tick", "schedule": "10 15 * * 1-5" },
+    { "path": "/api/tick", "schedule": "10 16 * * 1-5" },
+    { "path": "/api/tick", "schedule": "10 17 * * 1-5" },
+    { "path": "/api/tick", "schedule": "10 18 * * 1-5" },
+    { "path": "/api/tick", "schedule": "10 19 * * 1-5" },
+    { "path": "/api/tick", "schedule": "15 20 * * 1-5" },
+    { "path": "/api/tick", "schedule": "50 20 * * 1-5" }
   ]
 }
