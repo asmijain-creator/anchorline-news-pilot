@@ -26,12 +26,17 @@ export async function loadDashboard() {
   let history: Point[] = [];
   try {
     [account, positions] = await Promise.all([alpaca.account(), alpaca.positions()]);
-    const h = await alpaca.portfolioHistory("1M", "1H");
+  } catch (e) {
+    errors.push(`Broker data unavailable: ${String(e).slice(0, 120)}`);
+  }
+  try {
+    // Intraday timeframes are only allowed for periods up to 30 days; the pilot fits in one week.
+    const h = await alpaca.portfolioHistory("1W", "15Min");
     history = h.timestamp
       .map((t, i) => ({ t: t * 1000, v: h.equity[i] ?? NaN }))
       .filter((p) => Number.isFinite(p.v) && p.v > 0 && p.t >= new Date(env.pilotStart).getTime() - 3 * 864e5);
-  } catch (e) {
-    errors.push(`Broker data unavailable: ${String(e).slice(0, 120)}`);
+  } catch {
+    // Chart falls back to start and current value below.
   }
   const [trades, decisions, costs, trust, rules, ruleChanges, emails, runs] = await Promise.all([
     db.trades(),

@@ -90,7 +90,7 @@ export const alpaca = {
     }),
   portfolioHistory: (period = "1M", timeframe = "1D") =>
     trade<{ timestamp: number[]; equity: (number | null)[]; base_value: number }>(
-      `/v2/account/portfolio/history?period=${period}&timeframe=${timeframe}&intraday_reporting=market_hours`,
+      `/v2/account/portfolio/history?period=${period}&timeframe=${timeframe}`,
     ),
   snapshots: async (symbols: string[]): Promise<Record<string, Snapshot>> => {
     if (!symbols.length) return {};
